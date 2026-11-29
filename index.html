@@ -294,11 +294,24 @@ function nativeRaster(el,scale){
   });
 }
 window.__nr=nativeRaster;
+/* পিডিএফ মাপ নেওয়ার পরিবেশ = ছবি তোলার পরিবেশ (আলাদা ফাঁকা পাতা), যাতে পাতা-ভাগ ও আসল ছবির উচ্চতা মিলে যায় */
+function prepBox(html,PW){
+  var old=function(){var box=document.createElement('div');box.style.cssText='position:fixed;left:-10000px;top:0;width:'+PW+'px;background:transparent';box.innerHTML='<div class="pr pdfx" style="width:'+PW+'px;padding:22px 26px;box-sizing:border-box">'+html+'</div>';document.body.appendChild(box);spaceFix(box);return{box:box,done:function(){try{document.body.removeChild(box)}catch(e){}}}};
+  return fontEmbed().then(function(fcss){
+    var css=$$('style').map(function(t){return t.textContent}).join('\n')+'\n'+fcss;
+    var f=document.createElement('iframe');f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;left:-10000px;top:0;width:'+PW+'px;height:1200px;border:0;visibility:hidden';document.body.appendChild(f);
+    var d=f.contentDocument;d.open();d.write('<!doctype html><html style="font-size:16px"><head><meta charset="utf-8"><style>'+css+'</style></head><body style="margin:0;padding:0;background:transparent"><div id="bx" style="font-size:15px;line-height:1.55;color:#1f2933;width:'+PW+'px"><div class="pr pdfx" style="width:'+PW+'px;padding:22px 26px;box-sizing:border-box">'+html+'</div></div></body></html>');d.close();
+    return new Promise(function(r){setTimeout(r,80)}).then(function(){return d.fonts&&d.fonts.ready}).then(function(){
+      var box=d.getElementById('bx');if(!box)throw 0;spaceFix(box);
+      return{box:box,done:function(){try{document.body.removeChild(f)}catch(e){}}};
+    });
+  }).catch(old);
+}
 function fitPages(box,land){
   var lim=land?690:1000;
   $$('.pb[data-fit]',box).forEach(function(e){
     var H=e.offsetHeight;if(H<=lim)return;
-    var z=lim/H,w=document.createElement('div');w.style.cssText='height:'+Math.floor(H*z)+'px;overflow:visible';
+    var z=lim/H,w=box.ownerDocument.createElement('div');w.style.cssText='height:'+Math.floor(H*z)+'px;overflow:visible';
     e.parentNode.insertBefore(w,e);w.appendChild(e);
     e.style.width=(100/z)+'%';e.style.transform='scale('+z+')';e.style.transformOrigin='0 0';
   });
@@ -307,14 +320,14 @@ function makePDF(html,name){
   var land=html.indexOf('data-land="1"')>=0,PW=land?1123:794;
   toast('PDF তৈরি হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন');
   return pdfLibs().then(function(){return document.fonts&&document.fonts.load?Promise.all([document.fonts.load('400 16px "Noto Sans Bengali"','অআক ১২৩'),document.fonts.load('700 16px "Noto Sans Bengali"','অআক ১২৩')]).catch(function(){}):0}).then(function(){return document.fonts&&document.fonts.ready}).then(function(){
-    var box=document.createElement('div');box.style.cssText='position:fixed;left:-10000px;top:0;width:'+PW+'px;background:transparent';box.innerHTML='<div class="pr pdfx" style="width:'+PW+'px;padding:22px 26px;box-sizing:border-box">'+html+'</div>';document.body.appendChild(box);spaceFix(box);
+    return prepBox(html,PW).then(function(F){var box=F.box;
     var wait=$$('img',box).map(function(i){return i.complete?1:new Promise(function(r){i.onload=i.onerror=r})});
     return Promise.all(wait).then(function(){
       fitPages(box,land);
       var tot=box.firstChild.offsetHeight,t0=box.getBoundingClientRect().top,bps=$$('tr,.pbk',box).map(function(e){return e.getBoundingClientRect().bottom-t0}).sort(function(a,b){return a-b}),fbs=$$('.pb',box).map(function(e){return e.getBoundingClientRect().top-t0}).filter(function(x){return x>60}).sort(function(a,b){return a-b});
       return nativeRaster(box.firstChild,2).catch(function(){return window.html2canvas(box,{scale:2,backgroundColor:null,useCORS:true,logging:false})}).then(function(cv){
-        document.body.removeChild(box);
-        var J=window.jspdf.jsPDF,pdf=new J({unit:'mm',format:'a4',orientation:land?'l':'p',compress:true}),Hs=land?700:1000,pages=[],st=0,thumbs=[];
+        F.done();
+        var J=window.jspdf.jsPDF,pdf=new J({unit:'mm',format:'a4',orientation:land?'l':'p',compress:true}),Hs=land?720:1040,pages=[],st=0,thumbs=[];
         var perPb=$$('.pb',box).length>0&&$$('.pb',box).every(function(e){return e.hasAttribute('data-fit')});
         if(perPb){var bs=[0].concat(fbs,[tot]);for(var bi=0;bi<bs.length-1;bi++)if(bs[bi+1]-bs[bi]>2)pages.push([bs[bi],bs[bi+1]]);st=tot}
         while(st<tot-2){var lim=st+Hs,br,nf=fbs.filter(function(x){return x>st+60})[0];if(nf!==undefined&&nf<=lim)br=nf;else if(lim>=tot)br=tot;else{var c=bps.filter(function(b){return b<=lim&&b>st+Hs*.45});br=c.length?c[c.length-1]:lim}pages.push([st,br]);st=br}
@@ -330,6 +343,7 @@ function makePDF(html,name){
         modal('<button class="btn sec sm" data-a="close" style="margin-bottom:8px">← পেছনে যান</button><h3>✅ PDF তৈরি হয়েছে</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" style="flex:1" data-a="pdfShare">📤 প্রেরণ / সংরক্ষণ</button><a class="btn sec" style="flex:1;text-align:center;text-decoration:none" href="'+url+'" download="'+name+'">⬇ ডাউনলোড</a></div>'+(wv?'<div class="note" style="margin-top:10px">⚠ অ্যাপের ভেতর থেকে ডাউনলোড না-ও হতে পারে। তখন ফোনের Chrome ব্রাউজারে অ্যাপের লিঙ্ক খুলে একই কাজ করুন।</div>':'')+'<div style="margin-top:12px;max-height:46vh;overflow:auto;display:grid;gap:8px">'+thumbs.map(function(u){return'<img src="'+u+'" style="width:100%;border:1px solid #cfe0d6;border-radius:8px" alt="">'}).join('')+'</div>');
         toast('PDF প্রস্তুত ✅');
       });
+    });
     });
   });
 }
@@ -1134,7 +1148,7 @@ var CO_BLOCK=['cash','payreq','settings','audit','promote','staff','fees','donor
 function vMore(){
   var T=[['mins','📑','সভার কার্যবিবরণী','সভা, সিদ্ধান্ত ও দায়িত্ব'],['qp','🔒','প্রশ্নপত্র ব্যবস্থাপনা','গোপনে জমা ও অনুমোদন'],['donors','🤝','দাতা / সদস্য','সদস্য তালিকা, দান ও রসিদ'],['staff','👨‍🏫','শিক্ষক-কর্মচারী','তালিকা ও বেতন প্রদান'],['cash','📒','আয়-ব্যয় হিসাব','মাসিক ক্যাশবুক'],['promote','🎓','শ্রেণি উত্তরণ ও শিক্ষাবর্ষ পরিবর্তন','নতুন শিক্ষাবর্ষে ছাত্র উন্নীত করুন'],['notices','📢','নোটিশ বোর্ড','অভিভাবকদের জন্য নোটিশ'],['people','🏛️','কমিটি ও উপদেষ্টা','নাম, পদবি ও ছবি'],['payreq','💳','অনলাইন অর্থ প্রদান','অনুরোধ'+(pendN()?' ('+bn(pendN())+' নতুন)':'')],['publish','🌐','পাবলিক পাতা','অভিভাবক কোড ও ফলাফল প্রকাশ'],['reports','📘','রেজিস্টার ও রিপোর্ট','ভর্তি রেজিস্টার, তালিকা, আইডি কার্ড'],['satt','🗓️','শিক্ষক-কর্মচারী হাজিরা','দৈনিক হাজিরা ও মাসিক প্রতিবেদন'],['leaves','🏖️','ছুটির আবেদন','শিক্ষক-কর্মচারীর ছুটি ও অনুমোদন'],['routine','🕘','ক্লাস রুটিন','শ্রেণিভিত্তিক পাঠদান রুটিন'],['holidays','📅','ছুটির তালিকা','মাদ্রাসার বন্ধ ও ছুটির দিন'],['docs','🗂️','প্রশাসনিক নথিপত্র','নিয়োগপত্র, সনদ, চিঠি, নথি'],['duties','📋','দায়িত্ব বণ্টন','শিক্ষক-কর্মচারীর কাজ ও রিপোর্ট'],['halldu','📝','হল ডিউটি রুটিন','পরীক্ষার কক্ষ ও দায়িত্ব'],['troutine','👨‍🏫','শিক্ষকভিত্তিক রুটিন','প্রতি শিক্ষকের সাপ্তাহিক রুটিন'],['seat','🪑','কক্ষ ও আসন বিন্যাস','পরীক্ষার সিট প্ল্যান'],['evals','⭐','কর্মদক্ষতা মূল্যায়ন','শিক্ষক-কর্মচারী মূল্যায়ন'],['hw','📚','হোমওয়ার্ক ও ক্লাস নোটিশ','শিক্ষকদের দেওয়া কাজ'],['rem','💬','শিক্ষার্থী পর্যবেক্ষণ ও আচরণ রেকর্ড','শিক্ষকদের মন্তব্য ও আচরণ রেকর্ড'],['tchk','🕒','শিক্ষকের চেক-ইন','পোর্টালের উপস্থিতি → হাজিরা'],['tlogin','🔐','শিক্ষক লগইন','শিক্ষকদের নিজস্ব পোর্টাল সংযুক্তি'],['audit','🕵️','পরিবর্তনের রেকর্ড','কে কখন কী পরিবর্তন করেছেন'],['settings','⚙','সেটিংস','নাম, শ্রেণি, ফি, ব্যাকআপ']];
   if(roleCo())T=T.filter(function(t){return CO_BLOCK.indexOf(t[0])<0});
-  return'<div class="pg">☰ আরও বিভাগ</div>'+(roleCo()?'<div class="note">আপনি সহ-সুপার হিসেবে ঢুকেছেন — হিসাব, বেতন ও সেটিংস সুপারের জন্য সংরক্ষিত।</div>':'')+'<div class="tiles">'+T.map(function(t){return'<button class="tile" data-a="go" data-v="'+t[0]+'"><i>'+t[1]+'</i><b>'+t[2]+'</b><small>'+t[3]+'</small></button>'}).join('')+'</div>';
+  return'<div class="pg">☰ আরও বিভাগ</div>'+(roleCo()?'<div class="note">আপনি সহ-সুপার হিসেবে ঢুকেছেন — হিসাব, বেতন ও সেটিংস সুপারের জন্য সংরক্ষিত।</div>':'')+'<div class="tiles">'+T.map(function(t){return'<button class="tile" data-a="go" data-v="'+t[0]+'"><i>'+t[1]+'</i><b>'+t[2]+'</b><small>'+t[3]+'</small></button>'}).join('')+'</div><div style="text-align:center;color:#7a868d;font-size:12px;margin-top:14px">অ্যাপ সংস্করণ: ২০২৬-১১-২৯ (পিডিএফ পাতা-ভাগ ঠিক)</div>';
 }
 
 
