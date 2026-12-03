@@ -542,7 +542,7 @@ function ensureSnos(list){
   return list.map(function(s){return s.sno?s:(added.filter(function(a){return a.id===s.id})[0]||s)});
 }
 function idQR(s){
-  var t=['আইডি: '+enDig(s.sno),'নাম: '+s.name,'শ্রেণি: '+s.cls+(s.sec?' ('+s.sec+')':''),'রোল: '+enDig(s.roll||''),'শিক্ষাবর্ষ: '+enDig(s.ses||cfg().session||'')].join('\n');
+  var t=['আইডি: '+enDig(s.sno),'নাম: '+s.name,'শ্রেণি: '+s.cls+(s.sec?' ('+s.sec+')':''),'রোল: '+enDig(s.roll||''),'শিক্ষাবর্ষ: '+enDig(s.ses||cfg().session||''),'কার্ড নং: '+enDig(s.sno)+'-'+(s.cardVer||1)].join('\n');
   try{return QR.png(t,5,'L')}catch(e){return''}
 }
 var IDW='width:360px;height:228px;border:2.5px solid #0b6b4f;border-radius:14px;overflow:hidden;background:#fff;box-sizing:border-box;font-size:12px;color:#12352d;text-align:left;position:relative;';
@@ -561,7 +561,7 @@ function idFront(s){
 function idBack(s){
   var perm=s.sameAddr===false&&s.paddr&&s.paddr!==s.addr?s.paddr:'',qr=idQR(s);
   return'<div class="pbk" style="'+IDW+'">'+idHead(34,1)+
-  '<div style="display:flex;gap:10px;padding:7px 10px"><div style="flex:none;text-align:center"><img src="'+qr+'" alt="QR" style="width:104px;height:104px;display:block;image-rendering:pixelated"><div style="font-size:9.5px;color:#4a555c">স্ক্যান করুন</div></div>'+
+  '<div style="display:flex;gap:10px;padding:7px 10px"><div style="flex:none;text-align:center"><img src="'+qr+'" alt="QR" style="width:104px;height:104px;display:block;image-rendering:pixelated"><div style="font-size:9.5px;color:#4a555c">কার্ড নং '+bn(enDig(s.sno||''))+'-'+bn(s.cardVer||1)+'</div></div>'+
   '<div style="flex:1;min-width:0;font-size:11px;line-height:1.45"><div><b>ঠিকানা:</b> '+esc(s.addr||'—')+'</div>'+(perm?'<div style="font-size:10px"><b>স্থায়ী:</b> '+esc(perm)+'</div>':'')+
   '<div style="margin-top:3px"><b>জরুরি যোগাযোগ:</b> '+bn(esc(s.phone||'—'))+'</div>'+
   '<div style="margin-top:3px;font-size:9.5px;color:#4a555c">কার্ডটি হারালে বা কুড়িয়ে পেলে প্রতিষ্ঠানে যোগাযোগ করুন'+(cfg().phone?': '+bn(esc(cfg().phone)):'')+'</div></div></div>'+
@@ -584,6 +584,17 @@ function idCardPrint(list){
   list=ensureSnos(list);
   printHTML(idSheets(list));
 }
+
+function idReissue(id){var s=stById(id);if(!s)return;
+  ask('এই কার্ড বাতিল করে নতুন কার্ড ইস্যু করবেন? পুরোনো কার্ডের QR যাচাইয়ে "বাতিল" দেখাবে।','বাতিল ও নতুন ইস্যু',function(){
+    var o=clean(s),v=(o.cardVer||1);o.sno=o.sno||ensureSnos([s])[0].sno;var h=(o.cardHist||[]).slice();h.push({v:v,void:todayISO()});o.cardHist=h;o.cardVer=v+1;put('students',o);closeModal();toast('পুরোনো কার্ড বাতিল ✅ — নতুন কার্ড (সংস্করণ '+bn(o.cardVer)+') তৈরি হচ্ছে');setTimeout(function(){idCardPrint([o])},300)})}
+function idVerify(){modal('<h3>🔍 আইডি কার্ড যাচাই</h3><div class="note">কার্ডের QR যেকোনো স্ক্যানার অ্যাপে স্ক্যান করে যে লেখা আসে তা এখানে পেস্ট করুন (অথবা শুধু "কার্ড নং" লিখুন, যেমন ২০২৬০০১-১)।</div><textarea id="ivTxt" rows="4"></textarea><div class="bar" style="margin-top:8px"><button class="btn grow" data-a="idVerGo">যাচাই করুন</button></div><div id="ivRes" style="margin-top:10px"></div>')}
+function idVerGo(){var t=enDig($('#ivTxt').value),m=t.match(/(\d{7,})\s*-\s*(\d+)/);if(!m){var a=t.match(/আইডি:\s*(\d+)/);m=a?[0,a[1],1]:null}
+  var R=$('#ivRes');if(!m){R.innerHTML='<div class="note" style="border-left:4px solid #c0392b">কার্ড নং পড়া যায়নি</div>';return}
+  var st=S.students.filter(function(x){return enDig(x.sno)===m[1]})[0];
+  if(!st){R.innerHTML='<div class="note" style="border-left:4px solid #c0392b">❌ এই আইডির কোনো ছাত্র পাওয়া যায়নি</div>';return}
+  var cur=st.cardVer||1,ok=+m[2]===cur&&st.status!=='left';
+  R.innerHTML='<div class="note" style="border-left:4px solid '+(ok?'#0b6b4f':'#c0392b')+'">'+(ok?'✅ বৈধ কার্ড':+m[2]<cur?'❌ বাতিল কার্ড (নতুন কার্ড ইস্যু হয়েছে)':st.status==='left'?'⚠ ছাত্র এখন সক্রিয় নয়':'❌ অবৈধ কার্ড')+'<br><b>'+esc(st.name)+'</b> • '+esc(st.cls)+' • রোল '+bn(st.roll||'-')+'</div>'}
 
 /* ---- certificate / TC ---- */
 function tcForm(id){
@@ -823,6 +834,11 @@ function gOpts(list,ph){return'<option value="">'+ph+'</option>'+list.map(functi
 function cleanAddr(a){if(!a||typeof a!=='string')return a;a=a.replace(/\s*\((পৌরসভা|সিটি কর্পোরেশন|ইউনিয়ন)\)/g,'').replace(/ইউনিয়ন\s+ইউনিয়ন/g,'ইউনিয়ন');
   var out=[];a.split(',').forEach(function(x){x=x.trim();if(x&&(!out.length||out[out.length-1]!==x))out.push(x)});
   return bn(out.join(', ').replace(/ওয়ার্ড নং\s*([0-9]+)/g,function(m,n){return'ওয়ার্ড নং '+n}))}
+function fixAddr(a,vil){a=cleanAddr(a||'');if(!a)return a;var H=[],W=[],PO=[],L=[],O=[],V=vil?bn(String(vil).trim()):'';
+  a.split(',').forEach(function(x){x=x.trim();if(!x)return;if(/^(বাড়ি|হোল্ডিং)/.test(x))H.push(x);else if(/^ওয়ার্ড/.test(x))W.push(x);else if(/^(ডাকঘর|পোস্ট কোড)/.test(x))PO.push(x);else if(/(ইউনিয়ন|পৌরসভা|সিটি কর্পোরেশন)$/.test(x))L.push(x);else O.push(x)});
+  var vi=V?O.indexOf(V):-1,vv=[];if(vi>=0)vv=O.splice(vi,1);
+  return H.concat(vv,W,L,PO,O).join(', ')}
+function pAddr(p){return fixAddr(p.addr,p.gVil)}
 function geoBlock(P,title){P=P||'G';var q='s'+P;
   return'<div class="note" style="margin-top:8px"><b>'+(title||'ঠিকানা')+'</b> — বিভাগ বাছুন, নিচের ঘরগুলো নিজে নিজে আসবে</div><div class="grid g2"><div><label>বিভাগ</label><select id="'+q+'Div">'+gOpts(MG.d,'বিভাগ বাছুন')+'</select></div><div><label>জেলা</label><select id="'+q+'Dist" disabled><option value="">আগে বিভাগ বাছুন</option></select></div></div>'+
   '<div class="grid g2"><div><label>উপজেলা/থানা</label><select id="'+q+'Upa" disabled><option value="">আগে জেলা বাছুন</option></select></div><div><label>এলাকার ধরন</label><select id="'+q+'Type"><option>ইউনিয়ন</option><option>পৌরসভা</option><option>সিটি কর্পোরেশন</option></select></div></div>'+
@@ -852,7 +868,7 @@ function geoRead(P){
   var upa=v('Upa')==='x'?t('UpaX'):geoSel('Upa',P),ty=v('Type')||'ইউনিয়ন',mun=t('Mun'),uni=ty==='ইউনিয়ন'?(v('Uni')==='x'?t('UniX'):geoSel('Uni',P)):'';
   var po=t('PO'),vil=t('Vil'),wd=t('Ward'),pc=t('PC'),hs=t('House');
   var munN=mun?(mun.indexOf(ty)>=0||/পৌরসভা|সিটি কর্পোরেশন/.test(mun)?mun:mun+' '+ty):'',uniN=uni?(/ইউনিয়ন/.test(uni)?uni:uni+' ইউনিয়ন'):'';
-  var addr=cleanAddr([wd?'ওয়ার্ড নং '+wd:'',ty==='ইউনিয়ন'?uniN:munN,po?'ডাকঘর: '+po+(pc?' - '+pc:''):(pc?'পোস্ট কোড: '+pc:''),vil,hs?'বাড়ি/সড়ক: '+hs:'',upa,geoSel('Dist',P),geoSel('Div',P)].filter(Boolean).join(', '));
+  var addr=fixAddr([hs?'বাড়ি/সড়ক: '+hs:'',vil,wd?'ওয়ার্ড নং '+wd:'',ty==='ইউনিয়ন'?uniN:munN,po?'ডাকঘর: '+po+(pc?' - '+pc:''):(pc?'পোস্ট কোড: '+pc:''),upa,geoSel('Dist',P),geoSel('Div',P)].filter(Boolean).join(', '),vil);
   var o={};o[P==='G'?'addr':'paddr']=addr;
   o[pre+'Div']=v('Div');o[pre+'Dist']=v('Dist');o[pre+'Upa']=v('Upa');o[pre+'Uni']=v('Uni');o[pre+'UpaX']=t('UpaX');o[pre+'UniX']=t('UniX');o[pre+'PO']=po;o[pre+'PC']=pc;o[pre+'House']=hs;o[pre+'Vil']=vil;o[pre+'Type']=ty;o[pre+'Mun']=mun;o[pre+'Ward']=wd;
   return o;
@@ -924,7 +940,7 @@ function stView(id){
   extraInfo(s)+
   '<div class="card" style="margin-top:10px"><b>বকেয়া: <span style="color:'+(d.length?'#c0392b':'#0b6b4f')+'">'+(d.length?money(sumDue(d))+' ('+d.map(function(x){return monthLabel(x.m)}).join(', ')+')':'নেই ✅')+'</span></b></div>'+
   '<div class="card"><b>এই মাসের হাজিরা:</b> উপস্থিত '+bn(pr)+' • অনুপস্থিত '+bn(ab)+' • ছুটি '+bn(lv)+'</div>'+
-  '<div class="bar"><button class="btn grow" data-a="feeForm" data-id="'+id+'">💰 ফি আদায়</button><button class="btn sec grow" data-a="stForm" data-id="'+id+'">✏️ সম্পাদনা</button></div><div class="bar" style="flex-wrap:wrap"><button class="btn sec grow" data-a="idCard" data-id="'+id+'">🪪 আইডি কার্ড</button><button class="btn sec grow" data-a="tcForm" data-id="'+id+'">📄 ছাড়পত্র / সনদ</button><button class="btn sec grow" data-a="admPrint" data-id="'+id+'">🖨 ভর্তি ফরম</button><button class="btn sec grow" data-a="readm" data-id="'+id+'">🔁 পুনঃভর্তি</button><button class="btn sec grow" data-a="rcard" data-id="'+id+'">📑 রিপোর্ট কার্ড</button></div>'+
+  '<div class="bar"><button class="btn grow" data-a="feeForm" data-id="'+id+'">💰 ফি আদায়</button><button class="btn sec grow" data-a="stForm" data-id="'+id+'">✏️ সম্পাদনা</button></div><div class="bar" style="flex-wrap:wrap"><button class="btn sec grow" data-a="idCard" data-id="'+id+'">🪪 আইডি কার্ড</button><button class="btn sec grow" data-a="idReissue" data-id="'+id+'">♻️ হারানো কার্ড বাতিল ও নতুন</button><button class="btn sec grow" data-a="idVerify">🔍 কার্ড যাচাই</button><button class="btn sec grow" data-a="tcForm" data-id="'+id+'">📄 ছাড়পত্র / সনদ</button><button class="btn sec grow" data-a="admPrint" data-id="'+id+'">🖨 ভর্তি ফরম</button><button class="btn sec grow" data-a="readm" data-id="'+id+'">🔁 পুনঃভর্তি</button><button class="btn sec grow" data-a="rcard" data-id="'+id+'">📑 রিপোর্ট কার্ড</button></div>'+
   '<div class="ttl" style="margin-top:8px">আদায়ের ইতিহাস</div>'+(pays.length?pays.slice(0,30).map(payRow).join(''):'<div class="empty">কোনো আদায় নেই</div>'));
 }
 
@@ -1299,7 +1315,7 @@ function pList(){
 }
 function pListHTML(){
   var l=pList();
-  return l.length?l.map(function(p){return'<div class="row"><div class="av">'+(p.photo?'<img src="'+esc(p.photo)+'" alt="">':esc((p.name||'?').charAt(0)))+'</div><div class="info"><b>'+esc(p.name)+(p.mid?' <span class="badge gray">'+bn(esc(p.mid))+'</span>':'')+(p.status==='archived'?' <span class="badge gray">আর্কাইভ</span>':'')+(p.status==='inactive'?' <span class="badge gray">নিষ্ক্রিয়</span>':'')+(pExpSoon(p)?' <span class="badge gold">মেয়াদ শেষের পথে</span>':'')+(pExp(p)&&p.status!=='archived'?' <span class="badge red">মেয়াদ শেষ</span>':'')+'</b><small>'+esc(p.role||'')+(p.role?' • ':'')+esc(PK[p.kind||'committee']||'')+(pIsPub(p)?'':' • 🔒 পাবলিকে গোপন')+'</small>'+(p.phone?'<small>📞 <a href="tel:'+esc(p.phone)+'">'+bn(esc(p.phone))+'</a></small>':'')+(p.addr?'<small>📍 '+esc(p.addr)+'</small>':'')+(p.tFrom||p.tTo?'<small>মেয়াদ: '+(p.tFrom?fdate(p.tFrom):'…')+' — '+(p.tTo?fdate(p.tTo):'…')+'</small>':'')+'</div><div class="acts"><button class="btn sm sec" data-a="pplForm" data-id="'+p.id+'">✏️</button></div></div>'}).join(''):'<div class="empty">কাউকে পাওয়া যায়নি</div>';
+  return l.length?l.map(function(p){return'<div class="row"><div class="av">'+(p.photo?'<img src="'+esc(p.photo)+'" alt="">':esc((p.name||'?').charAt(0)))+'</div><div class="info"><b>'+esc(p.name)+(p.mid?' <span class="badge gray">'+bn(esc(p.mid))+'</span>':'')+(p.status==='archived'?' <span class="badge gray">আর্কাইভ</span>':'')+(p.status==='inactive'?' <span class="badge gray">নিষ্ক্রিয়</span>':'')+(pExpSoon(p)?' <span class="badge gold">মেয়াদ শেষের পথে</span>':'')+(pExp(p)&&p.status!=='archived'?' <span class="badge red">মেয়াদ শেষ</span>':'')+'</b><small>'+esc(p.role||'')+(p.role?' • ':'')+esc(PK[p.kind||'committee']||'')+(pIsPub(p)?'':' • 🔒 পাবলিকে গোপন')+'</small>'+(p.phone?'<small>📞 <a href="tel:'+esc(p.phone)+'">'+bn(esc(p.phone))+'</a></small>':'')+(p.addr?'<small>📍 '+esc(pAddr(p))+'</small>':'')+(p.tFrom||p.tTo?'<small>মেয়াদ: '+(p.tFrom?fdate(p.tFrom):'…')+' — '+(p.tTo?fdate(p.tTo):'…')+'</small>':'')+'</div><div class="acts"><button class="btn sm sec" data-a="pplForm" data-id="'+p.id+'">✏️</button></div></div>'}).join(''):'<div class="empty">কাউকে পাওয়া যায়নি</div>';
 }
 function vPeople(){
   var all=pAll(),cnt=Object.keys(PK).map(function(k){return PK[k]+': '+bn(all.filter(function(p){return(p.kind||'committee')===k&&p.status!=='archived'}).length)}).join(' • ');
@@ -1323,15 +1339,15 @@ function ppKindSync0(kind,rl,p){if(p&&kind==='lifetime'){var tt=$('#ppTt');if(tt
 function pExpBanner(){var l=pAll().filter(pExpSoon),x=pAll().filter(function(p){return pExp(p)&&p.status==='active'});if(!l.length&&!x.length)return'';
   return'<div class="note" style="border-left:4px solid #e3b93c">⏰ <b>কমিটির মেয়াদ সতর্কতা:</b> '+(l.length?bn(l.length)+' জনের মেয়াদ ৩০ দিনের মধ্যে শেষ হচ্ছে ('+l.slice(0,3).map(function(p){return esc(p.name)+' — '+fdate(p.tTo)}).join('; ')+(l.length>3?'…':'')+'). ':'')+(x.length?bn(x.length)+' জনের মেয়াদ শেষ হয়ে গেছে। ':'')+'<button class="btn sm sec" data-a="go" data-v="people">কমিটি দেখুন</button></div>'}
 function pplCard(id){var p=pAll().filter(function(x){return x.id===id})[0];if(!p)return;
-  printHTML('<div class="pb">'+hdr()+'<h2>সদস্য তথ্যপত্র</h2><table style="font-size:14px">'+[['আইডি',bn(p.mid||'')],['নাম',p.name],['ধরন',PK[p.kind||'committee']],['পদবি',p.role],['পিতা',p.father],['মাতা',p.mother],['মোবাইল',bn(p.phone||'')],['NID',bn(p.nid||'')],['ঠিকানা',p.addr],['যোগদান',p.join?fdate(p.join):''],['মেয়াদ',(p.tFrom?fdate(p.tFrom):'')+(p.tTo?' — '+fdate(p.tTo):(p.kind==='lifetime'?' (আজীবন)':''))],['অবস্থা',p.status==='archived'?'আর্কাইভ':p.status==='inactive'?'নিষ্ক্রিয়':'সক্রিয়'],['মন্তব্য',p.remark]].map(function(r){return'<tr><th style="width:28%;text-align:left">'+r[0]+'</th><td>'+esc(r[1]||'')+'</td></tr>'}).join('')+'</table>'+(p.photo?'<img src="'+esc(p.photo)+'" alt="" style="width:90px;height:90px;object-fit:cover;border-radius:8px;margin-top:10px">':'')+'</div>')}
+  printHTML('<div class="pb">'+hdr()+'<h2>সদস্য তথ্যপত্র</h2><table style="font-size:14px">'+[['আইডি',bn(p.mid||'')],['নাম',p.name],['ধরন',PK[p.kind||'committee']],['পদবি',p.role],['পিতা',p.father],['মাতা',p.mother],['মোবাইল',bn(p.phone||'')],['NID',bn(p.nid||'')],['ঠিকানা',pAddr(p)],['যোগদান',p.join?fdate(p.join):''],['মেয়াদ',(p.tFrom?fdate(p.tFrom):'')+(p.tTo?' — '+fdate(p.tTo):(p.kind==='lifetime'?' (আজীবন)':''))],['অবস্থা',p.status==='archived'?'আর্কাইভ':p.status==='inactive'?'নিষ্ক্রিয়':'সক্রিয়'],['মন্তব্য',p.remark]].map(function(r){return'<tr><th style="width:28%;text-align:left">'+r[0]+'</th><td>'+esc(r[1]||'')+'</td></tr>'}).join('')+'</table>'+(p.photo?'<img src="'+esc(p.photo)+'" alt="" style="width:90px;height:90px;object-fit:cover;border-radius:8px;margin-top:10px">':'')+'</div>')}
 function pplLetter(id){var p=pAll().filter(function(x){return x.id===id})[0];if(!p)return;
   var rows=pAll().filter(function(x){return x.kind===p.kind&&x.status!=='archived'&&x.status!=='inactive'}).sort(function(a,b){return num(a.ord)-num(b.ord)});
-  printHTML('<div class="pb">'+hdr()+'<h2 style="text-decoration:underline">'+esc(PK[p.kind||'committee'])+' অনুমোদনপত্র</h2><div style="font-size:14px;line-height:1.9;margin:8px 0">স্মারক নং: ........................ &nbsp;&nbsp; তারিখ: '+fdate(todayISO())+'<br><br>এই মর্মে অনুমোদন করা হচ্ছে যে, <b>'+esc(p.name)+'</b>'+(p.father?' (পিতা: '+esc(p.father)+')':'')+(p.addr?', ঠিকানা: '+esc(p.addr):'')+' — কে <b>'+esc(cfg().name)+'</b>-এর <b>'+esc(PK[p.kind||'committee'])+'</b>-এ <b>'+esc(p.role||'সদস্য')+'</b> পদে '+(p.tFrom?fdate(p.tFrom):'..........')+' হতে '+(p.tTo?fdate(p.tTo):(p.kind==='lifetime'?'আজীবন':'..........'))+' মেয়াদের জন্য মনোনীত/অনুমোদন করা হলো।</div>'+
+  printHTML('<div class="pb">'+hdr()+'<h2 style="text-decoration:underline">'+esc(PK[p.kind||'committee'])+' অনুমোদনপত্র</h2><div style="font-size:14px;line-height:1.9;margin:8px 0">স্মারক নং: ........................ &nbsp;&nbsp; তারিখ: '+fdate(todayISO())+'<br><br>এই মর্মে অনুমোদন করা হচ্ছে যে, <b>'+esc(p.name)+'</b>'+(p.father?' (পিতা: '+esc(p.father)+')':'')+(p.addr?', ঠিকানা: '+esc(pAddr(p)):'')+' — কে <b>'+esc(cfg().name)+'</b>-এর <b>'+esc(PK[p.kind||'committee'])+'</b>-এ <b>'+esc(p.role||'সদস্য')+'</b> পদে '+(p.tFrom?fdate(p.tFrom):'..........')+' হতে '+(p.tTo?fdate(p.tTo):(p.kind==='lifetime'?'আজীবন':'..........'))+' মেয়াদের জন্য মনোনীত/অনুমোদন করা হলো।</div>'+
   '<div style="font-size:13px;margin:8px 0"><b>'+esc(PK[p.kind||'committee'])+'র তালিকা:</b></div><table style="font-size:13px"><tr><th>ক্রম</th><th>নাম</th><th>পদবি</th></tr>'+rows.map(function(r,i){return'<tr><td>'+bn(i+1)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.role||'')+'</td></tr>'}).join('')+'</table>'+
   '<div style="display:flex;justify-content:space-between;margin-top:70px;font-size:13px"><div style="border-top:1px solid #000;padding-top:4px">সম্পাদক</div><div style="border-top:1px solid #000;padding-top:4px">সভাপতি</div></div></div>')}
 function pplPrint(){
   var l=pList();
-  var rows=l.map(function(p,i){return'<tr><td>'+bn(i+1)+'</td><td style="width:50px">'+(p.photo?'<img src="'+esc(p.photo)+'" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:6px">':'')+'</td><td>'+bn(esc(p.mid||''))+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.role||'')+'</td><td>'+esc(PK[p.kind||'committee']||'')+'</td><td>'+bn(esc(p.phone||''))+'</td><td>'+esc(p.addr||'')+'</td><td>'+(p.tFrom?fdate(p.tFrom):'')+(p.tTo?' — '+fdate(p.tTo):'')+'</td></tr>'}).join('');
+  var rows=l.map(function(p,i){return'<tr><td>'+bn(i+1)+'</td><td style="width:50px">'+(p.photo?'<img src="'+esc(p.photo)+'" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:6px">':'')+'</td><td>'+bn(esc(p.mid||''))+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.role||'')+'</td><td>'+esc(PK[p.kind||'committee']||'')+'</td><td>'+bn(esc(p.phone||''))+'</td><td>'+esc(pAddr(p))+'</td><td>'+(p.tFrom?fdate(p.tFrom):'')+(p.tTo?' — '+fdate(p.tTo):'')+'</td></tr>'}).join('');
   printHTML('<div class="pb">'+hdr()+'<h2>'+(UI.pk?esc(PK[UI.pk])+' — ':'')+'কমিটি, উপদেষ্টা ও সদস্য তালিকা'+(UI.pst==='archived'?' (আর্কাইভ)':'')+'</h2><table style="font-size:12px"><tr><th>ক্রম</th><th>ছবি</th><th>আইডি</th><th>নাম</th><th>পদবি</th><th>ধরন</th><th>মোবাইল</th><th>ঠিকানা</th><th>মেয়াদ</th></tr>'+rows+'</table></div>');
 }
 function pplSave(){
@@ -2024,7 +2040,7 @@ document.addEventListener('click',function(e){
     case'gf':if(t.dataset.col==='docs')window.__docSid=t.dataset.sid||'';gf(t.dataset.col,id);break;
     case'gSave':gSave(t.dataset.col);break;
     case'gDel':var gc=t.dataset.col;ask('এই তথ্যটি মুছে ফেলবেন?','মুছুন',function(){del(gc,id);closeModal()});break;
-    case'idCard':idCardPrint([stById(id)]);break;
+    case'idCard':idCardPrint([stById(id)]);break;case'idReissue':idReissue(id);break;case'idVerify':idVerify();break;case'idVerGo':idVerGo();break;
     case'tcForm':tcForm(id);break;
     case'tcPrint':tcPrint(id);break;
     case'appLetter':appLetter(id);break;
